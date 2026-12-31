@@ -1,29 +1,30 @@
 diff --git a/envparse.py b/envparse.py
-index e13b584..37ca90a 100644
+index e13b584..bab0857 100644
 --- a/envparse.py
 +++ b/envparse.py
-@@ -129,7 +129,7 @@ class Env(object):
-             value = value.lower() in cls.BOOLEAN_TRUE_STRINGS
-         elif cast is float:
-             # Clean string
--            float_str = re.sub(r'[^\d,\.]', '', value)
-+            float_str = re.sub(r'[^\d,\.\-]', '', value)
-             # Split to handle thousand separator for different locales, i.e.
-             # comma or dot being the placeholder.
-             parts = re.split(r'[,\.]', float_str)
+@@ -143,7 +143,7 @@ class Env(object):
+             value = (subcast(i.strip()) if subcast else i.strip() for i in
+                      value.split(',') if i)
+         elif cast is dict:
+-            value = {k.strip(): subcast(v.strip()) if subcast else v.strip()
++            value = {k.strip(): cls.cast(v.strip(), subcast) if subcast else v.strip()
+                      for k, v in (i.split('=') for i in value.split(',') if
+                      value)}
+         try:
 diff --git a/tests/test_casts.py b/tests/test_casts.py
-index ecb6bd8..16faa5a 100644
+index ecb6bd8..0f38100 100644
 --- a/tests/test_casts.py
 +++ b/tests/test_casts.py
-@@ -75,6 +75,11 @@ def test_float():
-     assert_type_value(float, expected, env.float('FLOAT'))
+@@ -105,6 +105,12 @@ def test_dict():
+     assert_type_value(dict, {}, env.dict('BLANK'))
  
  
-+def test_negative_float(monkeypatch):
-+    monkeypatch.setenv('NEGATIVE_FLOAT', '-1.5')
-+    assert_type_value(float, -1.5, env.float('NEGATIVE_FLOAT'))
++def test_dict_bool_subcast(monkeypatch):
++    monkeypatch.setenv('DICT_BOOL', 'bar1=true, bar2=false')
++    assert {'bar1': True, 'bar2': False} == env.dict(
++        'DICT_BOOL', subcast=bool)
 +
 +
- def test_bool():
-     assert_type_value(bool, True, env.bool('BOOL_TRUE'))
-     assert_type_value(bool, False, env.bool('BOOL_FALSE'))
+ def test_json():
+     expected = {'foo': 'bar', 'baz': [1, 2, 3]}
+     assert_type_value(dict, expected, env.json('JSON'))
