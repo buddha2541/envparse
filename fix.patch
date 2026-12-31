@@ -1,55 +1,20 @@
 diff --git a/envparse.py b/envparse.py
-index e13b584..69f323d 100644
+index e13b584..29a0b24 100644
 --- a/envparse.py
 +++ b/envparse.py
-@@ -179,21 +179,30 @@ class Env(object):
-             caller_dir = os.path.dirname(frame.f_code.co_filename)
-             path = os.path.join(os.path.abspath(caller_dir), '.env')
- 
--        try:
--            with open(path, 'r') as f:
--                content = f.read()
--        except getattr(__builtins__, 'FileNotFoundError', IOError):
--            logger.debug('envfile not found at %s, looking in parent dir.',
--                         path)
--            filedir, filename = os.path.split(path)
--            pardir = os.path.abspath(os.path.join(filedir, os.pardir))
--            path = os.path.join(pardir, filename)
--            if filedir != pardir:
--                Env.read_envfile(path, **overrides)
--            else:
--                # Reached top level directory.
--                warnings.warn('Could not any envfile.')
--            return
-+        search_parents = path is None
-+        if path is None:
-+            frame = inspect.currentframe().f_back
-+            caller_dir = os.path.dirname(frame.f_code.co_filename)
-+            path = os.path.join(os.path.abspath(caller_dir), '.env')
-+
-+        while True:
-+            try:
-+                with open(path, 'r') as f:
-+                    content = f.read()
-+                break
-+            except getattr(__builtins__, 'FileNotFoundError', IOError):
-+                logger.debug('envfile not found at %s.', path)
-+                if not search_parents:
-+                    warnings.warn('Could not open envfile: %s' % path)
-+                    return
-+
-+                filedir, filename = os.path.split(path)
-+                pardir = os.path.abspath(os.path.join(filedir, os.pardir))
-+                if filedir == pardir:
-+                    # Reached top level directory.
-+                    warnings.warn('Could not any envfile.')
-+                    return
-+                path = os.path.join(pardir, filename)
+@@ -197,7 +197,9 @@ class Env(object):
  
          logger.debug('Reading environment variables from: %s', path)
          for line in content.splitlines():
+-            tokens = list(shlex.shlex(line, posix=True))
++            lexer = shlex.shlex(line, posix=True)
++            lexer.commenters = ''
++            tokens = list(lexer)
+             # parses the assignment statement
+             if len(tokens) < 3:
+                 continue
 diff --git a/tests/test_casts.py b/tests/test_casts.py
-index ecb6bd8..49bae7f 100644
+index ecb6bd8..4159709 100644
 --- a/tests/test_casts.py
 +++ b/tests/test_casts.py
 @@ -1,4 +1,6 @@
@@ -59,20 +24,18 @@ index ecb6bd8..49bae7f 100644
  import pytest
  
  from envparse import Env, env, ConfigurationError, urlparse
-@@ -39,6 +41,18 @@ def assert_type_value(cast, expected, result):
+@@ -39,6 +41,16 @@ def assert_type_value(cast, expected, result):
      assert expected == result
  
  
-+def test_explicit_envfile_does_not_search_parent_directories(tmp_path, monkeypatch):
-+    parent_file = tmp_path / 'settings.env'
-+    parent_file.write_text('PARENT_ONLY=loaded')
-+    missing_file = tmp_path / 'child' / 'settings.env'
-+    monkeypatch.delenv('PARENT_ONLY', raising=False)
++def test_read_envfile_preserves_hash_in_value(tmp_path, monkeypatch):
++    envfile = tmp_path / 'with-hash.env'
++    envfile.write_text('HASH_SECRET=prefix#middle;suffix')
++    monkeypatch.delenv('HASH_SECRET', raising=False)
 +
-+    with pytest.warns(UserWarning, match='Could not open envfile'):
-+        env.read_envfile(str(missing_file))
++    env.read_envfile(str(envfile))
 +
-+    assert 'PARENT_ONLY' not in os.environ
++    assert 'prefix#middle;suffix' == os.environ['HASH_SECRET']
 +
 +
  def test_var_not_present():
